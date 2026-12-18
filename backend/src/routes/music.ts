@@ -13,6 +13,8 @@ import { pipeline } from 'node:stream/promises'
 import { createWriteStream, createReadStream, statSync } from 'node:fs'
 import { join, extname, basename } from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { execSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 
 const MEDIA_ROOT = process.env.MEDIA_ROOT ?? '/media'
 const MAX_FILE_SIZE = 100 * 1024 * 1024 // 100 MB
@@ -29,6 +31,15 @@ function sanitizeFilename(name: string): string {
     .replace(/[^a-zA-Z0-9._-]/g, '_')
     .replace(/_{2,}/g, '_')
     .substring(0, 200)
+}
+
+function getAudioDuration(filePath: string): number {
+  try {
+    const output = execSync(`ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "${filePath}"`, { encoding: 'utf-8' })
+    return Math.max(1, Math.round(parseFloat(output.trim()) || 0))
+  } catch {
+    return 0
+  }
 }
 
 export async function musicRoutes(app: FastifyInstance): Promise<void> {
@@ -111,14 +122,15 @@ export async function musicRoutes(app: FastifyInstance): Promise<void> {
     const title = fields.title?.trim() ?? basename(data.filename, extname(data.filename))
     const artist = fields.artist?.trim() ?? 'Desconocido'
     const album = fields.album?.trim() ?? null
-    const duration = Math.max(1, parseInt(fields.duration ?? '0', 10))
+    // La duración se calcula después de guardar el archivo usando ffprobe
 
     if (!title) throw new HttpError(400, 'MISSING_TITLE', 'El título es obligatorio')
 
-    // Guardar archivo
+    // Guardar archivo - usar nombre determinístico basado en hash del título
     const mediaDir = stationMediaDir(station.slug)
     const ext = extname(data.filename) || '.mp3'
-    const safeName = `${sanitizeFilename(title)}_${randomUUID()}${ext}`
+    const titleHash = createHash('md5').update(title).digest('hex').substring(0, 8)
+    const safeName = `${sanitizeFilename(title)}_${titleHash}${ext}`
     const relativePath = `${station.slug}/${safeName}`
     const absolutePath = join(mediaDir, safeName)
 
@@ -128,6 +140,9 @@ export async function musicRoutes(app: FastifyInstance): Promise<void> {
     if (stats.size > MAX_FILE_SIZE) {
       throw new HttpError(400, 'FILE_TOO_LARGE', `Máximo ${MAX_FILE_SIZE / 1024 / 1024} MB`)
     }
+
+    // Calcular duración real del archivo usando ffprobe
+    const duration = getAudioDuration(absolutePath)
 
     // Crear track en BD
     const track = await prisma.track.create({

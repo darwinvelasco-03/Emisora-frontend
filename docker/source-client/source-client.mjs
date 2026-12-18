@@ -92,6 +92,7 @@ function buildFfmpegArgs(track, volume = 1.0) {
 }
 
 async function updateMetadata(song) {
+  lastMetadataSent = song
   const query = `mount=${encodeURIComponent(MOUNT_PATH)}&mode=updinfo&song=${latin1PercentEncode(song)}`
   const auth = `Basic ${Buffer.from(`${process.env.ADMIN_USER ?? 'admin'}:${process.env.ADMIN_PASSWORD ?? 'admin-dev-pass'}`).toString('base64')}`
   try {
@@ -104,26 +105,36 @@ async function updateMetadata(song) {
 
 // ─── Ducking: Check if live source is connected ───
 
+// Última metadata que enviamos: nos permite distinguir nuestro source de un DJ externo.
+let lastMetadataSent = ''
+
+function isOurSource(source) {
+  const title = source?.title ?? ''
+  return title === lastMetadataSent || title.startsWith('🔴 EN VIVO')
+}
+
+// Soporte para FORCE_LIVE_DETECTION: útil para pruebas E2E
+const forceLiveDetection = process.env.FORCE_LIVE_DETECTION === 'true'
+
 async function checkLiveSource() {
+  // En modo forzado, siempre detectamos live para probar ducking
+  if (forceLiveDetection) {
+    console.log(`[${MOUNT_PATH}] 🔧 FORCE_LIVE_DETECTION ACTIVADO - simulando source externo para testing`)
+    return true
+  }
   try {
     const auth = `Basic ${Buffer.from(`${process.env.ADMIN_USER ?? 'admin'}:${process.env.ADMIN_PASSWORD ?? 'admin-dev-pass'}`).toString('base64')}`
     const res = await fetch(`${STATS_API}?mount=${encodeURIComponent(MOUNT_PATH)}`, { headers: { Authorization: auth } })
     if (!res.ok) return false
     const data = await res.json()
-    const sources = data.source || []
-    const mountSources = Array.isArray(sources) ? sources : [sources]
-    
-    // Detectar source live externo: source conectado al mount con listeners > 0
-    // y que NO sea nuestro source client (diferenciamos por título de metadata)
-    const liveSource = mountSources.find(s => 
-      s.mount === MOUNT_PATH && 
-      typeof s.listeners === 'number' && 
-      s.listeners > 0 &&
-      s.title && 
-      !s.title.startsWith('🔴 EN VIVO')
-    )
-    
-    return !!liveSource
+    // status-json.xsl: { icestats: { source: [...] } } — con filtro ?mount= puede ser objeto único.
+    const sourceNode = data?.icestats?.source ?? data?.source ?? []
+    const mountSources = (Array.isArray(sourceNode) ? sourceNode : [sourceNode]).filter(Boolean)
+
+    // Un solo source conectado: es nuestro (nunca ducking).
+    if (mountSources.length <= 1) return false
+    // Hay un source más que no somos nosotros → DJ/live conectado al mismo mount.
+    return mountSources.some(s => !isOurSource(s))
   } catch (e) {
     console.warn(`[${MOUNT_PATH}] Error checking live source: ${e.message}`)
     return false
@@ -228,6 +239,7 @@ async function loadPlaylist() {
 async function monitorLiveSource() {
   if (shuttingDown) return
   
+  console.log(`[${MOUNT_PATH}] 🔍 monitorLiveSource ejecutándose...`)
   try {
     const liveDetected = await checkLiveSource()
     
@@ -273,14 +285,17 @@ async function monitorLiveSource() {
 // ─── Loop principal ───
 
 async function mainLoop() {
+  console.log(`[${MOUNT_PATH}] 🚀 mainLoop iniciado`)
   await loadPlaylist()
   if (playlist.length > 0) await playNext()
 
   // Refrescar playlist periódicamente
   setInterval(loadPlaylist, FETCH_INTERVAL_MS)
+  console.log(`[${MOUNT_PATH}] ▶️ setInterval loadPlaylist configurado cada ${FETCH_INTERVAL_MS}ms`)
   
   // Monitor live source cada CHECK_LIVE_INTERVAL_MS
   liveCheckInterval = setInterval(monitorLiveSource, CHECK_LIVE_INTERVAL_MS)
+  console.log(`[${MOUNT_PATH}] ▶️ setInterval monitorLiveSource configurado cada ${CHECK_LIVE_INTERVAL_MS}ms`)
 }
 
 function shutdown() {

@@ -1,17 +1,3 @@
-<!--
-  Config de Icecast para desarrollo local.
-
-  Puntos importantes para esta app:
-   - <hostname>localhost</hostname> hace que `status-json.xsl` publique
-     `listenurl=http://localhost:8000/<mount>`. El composable `useIcecast`
-     compara solo el pathname con `station.mountpoint`, así que coincide.
-   - <http-headers> habilita CORS para que el front en :5173 pueda leer el
-     status desde el navegador.
-   - Hay sources para /hermano y /darwin; el cliente fuente se conecta con
-     el usuario `source` y la contraseña declarada abajo.
-
-  Cambia las contraseñas antes de exponer esto fuera de localhost.
--->
 <icecast>
   <location>Emisora local</location>
   <admin>admin@emisoras.app</admin>
@@ -39,14 +25,22 @@
     <bind-address>0.0.0.0</bind-address>
   </listen-socket>
 
+  <mount type="normal">
+    <mount-name>/darwin</mount-name>
+    <fallback-mount>/darwin-live</fallback-mount>
+    <fallback-override>1</fallback-override>
+  </mount>
+
+  <mount type="normal">
+    <mount-name>/darwin-live</mount-name>
+  </mount>
+
   <http-headers>
     <header name="Access-Control-Allow-Origin" value="*" />
     <header name="Access-Control-Allow-Headers" value="Accept, Content-Type, Authorization" />
     <header name="Access-Control-Allow-Methods" value="GET, OPTIONS" />
   </http-headers>
 
-  <!-- Icecast 2.5 usa <paths>, no <files>. Si se usa <files>, el servidor lo
-       ignora y busca el webroot en /usr/local/icecast/webroot → 404 en status. -->
   <paths>
     <basedir>/usr/share/icecast</basedir>
     <logdir>/var/log/icecast</logdir>

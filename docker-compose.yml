@@ -43,6 +43,8 @@ services:
       - ./docker/source-client/music:/media:rw
     networks:
       - emisora-network
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
 
   # ── Source client para Darwin Radio ──
   source-client-darwin:
@@ -68,6 +70,8 @@ services:
       - ./docker/source-client/music:/media:rw
     networks:
       - emisora-network
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
 
 networks:
   emisora-network:
