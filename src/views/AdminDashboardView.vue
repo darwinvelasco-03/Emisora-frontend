@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { ArrowLeft, Check, CircleAlert, ExternalLink, LoaderCircle, LogOut, Monitor, Radio, Save, Smartphone, Tablet } from 'lucide-vue-next'
+import { ArrowLeft, Check, CircleAlert, ExternalLink, LoaderCircle, LogOut, Monitor, Music2, Radio, Save, Smartphone, Tablet } from 'lucide-vue-next'
 import ThemeSidebar from '@/components/editor/ThemeSidebar.vue'
 import SectionManager from '@/components/editor/SectionManager.vue'
 import HeroSection from '@/components/sections/HeroSection.vue'
@@ -149,6 +149,14 @@ async function onLogout(): Promise<void> {
             <button type="button" class="icon-btn" :class="device === 'mobile' ? 'bg-ink/10 text-ink' : ''" aria-label="Vista móvil" title="Móvil" @click="device = 'mobile'"><Smartphone class="h-4 w-4" /></button>
           </div>
 
+          <RouterLink
+            v-if="station"
+            :to="{ name: 'station-admin-library', params: { stationSlug: station.slug } }"
+            class="btn btn-secondary btn-sm"
+          >
+            <Music2 class="h-4 w-4" />
+            <span class="hidden sm:inline">Biblioteca</span>
+          </RouterLink>
           <RouterLink
             v-if="station"
             :to="{ name: 'station-public', params: { stationSlug: station.slug } }"

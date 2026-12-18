@@ -1,0 +1,52 @@
+===========================================================
+📁  CÓMO AGREGAR MÚSICA A LA RADIO (PARA TU HERMANO)
+===========================================================
+
+Esta carpeta se comparte en red como:  \\TU-PC\EmisoraMusic
+
+Solo tienes que ARRASTRAR TUS ARCHIVOS .MP3 AQUÍ:
+
+  📂 EmisoraMusic\
+     ├── 📂 hermano\    → Música para "Hermano FM"
+     │     ├── tema1.mp3
+     │     ├── tema2.mp3
+     │     └── ...
+     │
+     └── 📂 darwin\     → Música para "Darwin Radio"
+           ├── tema1.mp3
+           ├── tema2.mp3
+           └── ...
+
+
+REGLAS SIMPLES:
+---------------
+✅ Solo archivos .mp3
+✅ Nombra los archivos como:  "Artista - Título.mp3"
+   Ejemplo:  "Soledad Campos - Ventana al sur.mp3"
+   (Así la radio muestra "Artista - Título" en el reproductor)
+
+❌ No uses subcarpetas dentro de hermano/ o darwin/
+❌ No pongas archivos que no sean .mp3
+
+
+DESPUÉS DE AGREGAR MÚSICA:
+--------------------------
+Para que la radio empiece a sonar lo nuevo, reinicia el contenedor:
+
+1. Abre una terminal (PowerShell) en la carpeta del proyecto
+2. Ejecuta:
+   docker compose restart source-client
+
+¡Listo! En unos segundos la radio sonará tus temas nuevos.
+
+
+NOTAS:
+------
+- La radio reproduce en bucle infinito (cuando termina la última, vuelve a la primera).
+- Cada 30 segundos actualiza el "Ahora suena:" en la web.
+- Si no pones nada en una carpeta, esa emisora queda en silencio.
+- Los metadatos (Artista - Título) se leen del nombre del archivo.
+  Si quieres metadata ID3 real, edita los tags del MP3 antes de subirlo.
+
+
+¿DUDAS? Pregúntame. ¡Disfruta la radio! 🎧

@@ -44,9 +44,9 @@ export interface RequestOptions {
 
 export interface HttpConfig {
   baseUrl: string
-  transport: HttpTransport
-  getToken: () => string | null
-  onUnauthorized?: () => void
+  transport: HttpTransport | Promise<HttpTransport>
+  getToken: () => string | null | Promise<string | null>
+  onUnauthorized?: () => void | Promise<void>
   defaultRetries: number
   retryDelayMs: number
   timeoutMs: number
@@ -128,9 +128,32 @@ const config: HttpConfig = {
   baseUrl: '',
   transport: fetchTransport,
   getToken: () => null,
+  onUnauthorized: undefined,
   defaultRetries: 2,
   retryDelayMs: 350,
   timeoutMs: 12_000,
+}
+
+/** Indica si se debe usar mock (true) o API real (false). Se evalúa en cada request. */
+let useMockResolver: (() => boolean) | null = null
+let mockTransportGetter: (() => Promise<HttpTransport>) | null = null
+
+export function setUseMockResolver(fn: () => boolean): void {
+  useMockResolver = fn
+}
+
+async function getMockTransport(): Promise<HttpTransport> {
+  if (!mockTransportGetter) {
+    mockTransportGetter = () => import('./mockBackend').then(m => m.mockTransport)
+  }
+  return mockTransportGetter()
+}
+
+function getActiveTransport(): Promise<HttpTransport> {
+  if (useMockResolver && useMockResolver()) {
+    return getMockTransport()
+  }
+  return Promise.resolve(fetchTransport)
 }
 
 /** Actualiza la configuración global del cliente (se llama una vez en api.ts / main.ts). */
@@ -195,11 +218,12 @@ function buildErrorFromResponse(response: TransportResponse): ApiError {
 }
 
 async function runWithTimeout(
-  transport: HttpTransport,
+  transport: HttpTransport | Promise<HttpTransport>,
   request: TransportRequest,
   timeoutMs: number,
   externalSignal?: AbortSignal,
 ): Promise<TransportResponse> {
+  const resolvedTransport = await transport
   const controller = new AbortController()
   let timedOut = false
   const timer = setTimeout(() => {
@@ -212,7 +236,7 @@ async function runWithTimeout(
     else externalSignal.addEventListener('abort', onExternalAbort, { once: true })
   }
   try {
-    return await transport({ ...request, signal: controller.signal })
+    return await resolvedTransport({ ...request, signal: controller.signal })
   } catch (error) {
     if (externalSignal?.aborted) throw abortedError()
     if (timedOut) {
@@ -280,13 +304,15 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     }
 
     // Interceptor de solicitud: adjunta el JWT de la sesión activa.
-    const token = options.auth === false ? null : config.getToken()
+    const tokenResult = options.auth === false ? null : config.getToken()
+    const token = tokenResult instanceof Promise ? await tokenResult : tokenResult
     if (token) headers.Authorization = `Bearer ${token}`
 
     let retryAfter: string | undefined
     try {
+      const transport = await getActiveTransport()
       const response = await runWithTimeout(
-        config.transport,
+        transport,
         { method, url, headers, body },
         options.timeoutMs ?? config.timeoutMs,
         options.signal,
@@ -301,7 +327,8 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 
       // Interceptor de respuesta: 401 en rutas autenticadas → cerrar sesión.
       if (response.status === 401 && options.auth !== false) {
-        config.onUnauthorized?.()
+        const unauthResult = config.onUnauthorized?.()
+        if (unauthResult instanceof Promise) await unauthResult
       }
 
       lastError = error

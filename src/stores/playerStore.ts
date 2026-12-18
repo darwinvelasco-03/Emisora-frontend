@@ -18,6 +18,11 @@ export type PlayerStation = Pick<Station, 'slug' | 'name' | 'streamUrl' | 'mount
 let audio: HTMLAudioElement | null = null
 let loadedStreamUrl: string | null = null
 
+// Exponer en window para depuración E2E
+if (typeof window !== 'undefined') {
+  ;(window as any).__emisora_audio = () => audio
+}
+
 function clamp01(value: number): number {
   if (!Number.isFinite(value)) return 1
   return Math.min(1, Math.max(0, value))
@@ -73,6 +78,17 @@ export const usePlayerStore = defineStore('player', () => {
       isPlaying.value = true
       isLoading.value = false
       error.value = null
+      console.log('[PlayerStore] playing event fired, isPlaying=true')
+    })
+    element.addEventListener('timeupdate', () => {
+      // Fallback: some live streams don't fire 'playing' reliably
+      if (audio !== element) return
+      if (!isPlaying.value && element.currentTime > 0 && !element.paused) {
+        isPlaying.value = true
+        isLoading.value = false
+        error.value = null
+        console.log('[PlayerStore] timeupdate fallback triggered isPlaying=true')
+      }
     })
     element.addEventListener('waiting', () => {
       if (audio === element && !isPlaying.value) isLoading.value = true
@@ -84,6 +100,7 @@ export const usePlayerStore = defineStore('player', () => {
       if (audio !== element) return
       isPlaying.value = false
       isLoading.value = false
+      console.log('[PlayerStore] pause event fired, isPlaying=false')
     })
     element.addEventListener('error', () => {
       // Sin stream cargado (p. ej. tras reset) el evento no es un fallo real.
@@ -100,7 +117,7 @@ export const usePlayerStore = defineStore('player', () => {
   async function play(station: PlayerStation): Promise<void> {
     const element = ensureAudio()
     const switchingStation = stationSlug.value !== station.slug
-
+    console.log(station.name, 'Prueba de nombre')
     if (switchingStation) {
       stationSlug.value = station.slug
       stationName.value = station.name

@@ -1,0 +1,97 @@
+// Esquema de la base de datos del backend.
+//
+// SQLite para desarrollo: Prisma no soporta el tipo `Json` en SQLite, así que
+// los objetos del dominio (themeConfig, sections, services, bio, schedule) se
+// guardan como texto y se parsean en la capa de mapeo. Al migrar a PostgreSQL
+// basta con cambiar `provider` y usar `env("DATABASE_URL")`.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model User {
+  id           String    @id
+  email        String    @unique
+  name         String
+  role         String // 'USER' | 'SUPER_ADMIN' (SQLite no tiene enums)
+  passwordHash String
+  avatarUrl    String?
+  createdAt    DateTime  @default(now())
+  stations     Station[]
+}
+
+model Station {
+  id         String   @id
+  slug       String   @unique
+  name       String
+  tagline    String
+  ownerId    String
+  streamUrl  String
+  mountpoint String
+  statusUrl  String?
+
+  // Objetos JSON serializados (ver nota arriba).
+  themeConfig String
+  sections    String
+  services    String
+  bio         String
+  schedule    String
+
+  city      String?
+  timezone  String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  owner User @relation(fields: [ownerId], references: [id])
+
+  // Nueva relación: biblioteca musical
+  playlist  Playlist?
+  tracks    Track[]
+
+  @@index([ownerId])
+}
+
+model Playlist {
+  id        String   @id
+  name      String
+  stationId String   @unique
+  station   Station  @relation(fields: [stationId], references: [id])
+  tracks    PlaylistTrack[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Track {
+  id           String @id
+  title        String
+  artist       String
+  album        String?
+  duration     Int    // en segundos
+  filePath     String // ruta relativa en /media/station_<id>/
+  mimeType     String @default("audio/mpeg")
+  size         Int    // bytes
+  uploadedAt   DateTime @default(now())
+  stationId    String
+  station      Station @relation(fields: [stationId], references: [id])
+  playlistItems PlaylistTrack[]
+
+  @@index([stationId])
+}
+
+model PlaylistTrack {
+  id        String @id
+  playlistId String
+  playlist  Playlist @relation(fields: [playlistId], references: [id])
+  trackId   String
+  track     Track @relation(fields: [trackId], references: [id])
+  position  Int    // orden en la playlist
+  scheduledAt DateTime? // para programación futura (opcional)
+
+  @@unique([playlistId, position])
+  @@index([trackId])
+}

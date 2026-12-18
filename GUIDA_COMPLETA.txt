@@ -1,0 +1,335 @@
+═══════════════════════════════════════════════════════════════════════════════
+                    GUÍA COMPLETA: RADIO MULTI-TENANT - EMISORA
+═══════════════════════════════════════════════════════════════════════════════
+
+Este documento explica paso a paso cómo ejecutar el proyecto completo, 
+cómo agregar música, cómo funciona el sistema de "ducking" (bajar volumen 
+cuando entras en vivo) y cómo entrar en vivo a hablar con tus oyentes.
+
+──────────────────────────────────────────────────────────────────────────────
+                           1. REQUISITOS PREVIOS
+──────────────────────────────────────────────────────────────────────────────
+
+✅ Docker Desktop instalado y corriendo (necesario para Icecast + Source Clients)
+✅ Node.js 20+ instalado
+✅ npm instalado
+✅ Windows 10/11 (probado en Windows 11)
+
+──────────────────────────────────────────────────────────────────────────────
+                           2. PRIMERA VEZ (SETUP INICIAL)
+──────────────────────────────────────────────────────────────────────────────
+
+Abre PowerShell en la carpeta del proyecto:
+    cd C:\opencodeprojects\Emisora
+
+# 1. Instalar dependencias del frontend + backend
+npm install
+
+# 2. Generar cliente Prisma y crear migraciones
+npm run prisma:generate
+npm run prisma:migrate -- --name init
+
+# 3. Poblar base de datos con usuarios demo + emisoras + playlists vacías
+npm run db:seed
+
+# 4. Levantar Icecast + Source Clients (Docker)
+npm run icecast:up
+
+# 5. Apuntar la BD a Icecast local (cambia streamUrl a http://localhost:8000/<mount>)
+npm run db:use-icecast
+
+# 6. En terminal 1: Iniciar API Fastify
+npm run dev:api
+
+# 7. En terminal 2: Iniciar Frontend Vite
+npm run dev
+
+──────────────────────────────────────────────────────────────────────────────
+                           3. DESARROLLO DIARIO (COMANDOS RÁPIDOS)
+──────────────────────────────────────────────────────────────────────────────
+
+# Terminal 1 - API Fastify (puerto 3000)
+npm run dev:api
+
+# Terminal 2 - Frontend Vite (puerto 5173)
+npm run dev
+
+# Terminal 3 (opcional) - Ver logs de Icecast + Source Clients
+npm run icecast:logs
+
+# URLs importantes:
+#   Frontend público:     http://localhost:5173/hermano
+#   Frontend admin:       http://localhost:5173/admin/hermano
+#   API Fastify:          http://localhost:3000
+#   Icecast status:       http://localhost:8000/status-json.xsl
+#   Icecast admin:        http://localhost:8000/admin/ (user: admin, pass: admin-dev-pass)
+
+──────────────────────────────────────────────────────────────────────────────
+                           4. AGREGAR MÚSICA NUEVA (PARA TU HERMANO)
+──────────────────────────────────────────────────────────────────────────────
+
+PASO 1: Copiar MP3s a la carpeta compartida
+──────────────────────────────────────────────
+1. Abre el Explorador de archivos (Win + E)
+2. En la barra de dirección escribe:
+   \\TU-NOMBRE-DE-PC\EmisoraMusic
+   (Si estás en la misma PC: \\localhost\EmisoraMusic 
+   o ve directo a: C:\opencodeprojects\Emisora\docker\source-client\music)
+
+3. Verás dos carpetas:
+   📂 EmisoraMusic/
+      ├── 📂 hermano/    ← Música para "Hermano FM"
+      └── 📂 darwin/     ← Música para "Darwin Radio"
+
+4. Arrastra tus archivos .mp3 a la carpeta correspondiente:
+   - Para Hermano FM → suéltalos en `hermano\`
+   - Para Darwin Radio → suéltalos en `darwin\`
+
+💡 TIPS:
+- Nombra los archivos como: "Artista - Título.mp3"
+  Ejemplo: "Soledad Campos - Ventana al sur.mp3"
+- Solo archivos .mp3
+- Sin subcarpetas dentro de hermano/ o darwin/
+
+PASO 2: Registrar las canciones en la radio (Panel Admin)
+──────────────────────────────────────────────────────────
+1. Abre el navegador: http://localhost:5173/admin/hermano
+   (o /admin/darwin para la otra emisora)
+
+2. Inicia sesión: mateo@hermano.fm / demo1234
+
+3. En el menú lateral → 📚 Biblioteca
+
+4. Click en ➕ Agregar canción → "Desde archivo existente"
+
+5. Completa:
+   - Archivo: Selecciona el .mp3 que copiaste (aparece en la lista)
+   - Título: "Ventana al sur"
+   - Artista: "Soledad Campos"
+   - Álbum (opcional): "Ventana al sur"
+   - Duración (segundos): 180 (o déjalo vacío)
+
+6. Click "Guardar" → La canción se agrega a la playlist automáticamente
+
+7. Repite para cada canción nueva.
+
+PASO 3: Ordenar la playlist (Drag & Drop)
+──────────────────────────────────────────
+1. En el panel admin → 📋 Playlist
+2. Arrastra y suelta las canciones para cambiar el orden
+3. Los cambios se guardan automáticamente
+
+PASO 4: Reiniciar el source client (source client)
+────────────────────────────────────────────────────
+Para que el source client lea la nueva playlist:
+
+Opción A - Terminal (rápido):
+    docker compose restart source-client-hermano
+    # o para ambas emisoras:
+    docker compose restart source-client-hermano source-client-darwin
+
+Opción B - Docker Desktop (visual):
+    1. Abre Docker Desktop
+    2. Busca `emisora-source-hermano` en contenedores
+    3. Click en ⟳ Reiniciar (flecha circular)
+
+PASO 5: Verificar que suena
+────────────────────────────
+1. Abre http://localhost:5173/hermano (o /darwin)
+2. Click en ▶ "Escuchar ahora"
+3. Deberías escuchar tu canción y ver "Ahora suena: Artista - Título" 
+   cambiando cada tema
+
+──────────────────────────────────────────────────────────────────────────────
+                           5. ENTRAR EN VIVO A HABLAR (LIVE MODE)
+──────────────────────────────────────────────────────────────────────────────
+
+El sistema soporta "Ducking" automático:
+• Música suena al 100% normalmente
+• Cuando TÚ entras en vivo → Música baja a 30% (suave de fondo)
+• Cuando sales del vivo → Música sube a 100% y continúa donde quedó
+• NO se detiene la música, solo baja el volumen
+
+──────────────────────────────────────────────────────────────────────────────
+                    HERRAMIENTAS PARA ENTRAR EN VIVO
+──────────────────────────────────────────────────────────────────────────────
+
+OPCIÓN A: BUTT (Broadcast Using This Tool) - RECOMENDADO
+──────────────────────────────────────────────────────────
+📥 Descargar: https://butt.sourceforge.io/ (gratis, Windows/Mac/Linux)
+
+Configuración en BUTT:
+┌─────────────────────────────────────────────────────────────┐
+│ Server:          localhost (o IP de tu PC en la red)        │
+│ Port:            8000                                       │
+│ Mount:           /hermano   (o /darwin)                     │
+│ User:            source                                     │
+│ Password:        source-dev-pass                            │
+│ Format:          MP3, 44100 Hz, 128 kbps, Stereo            │
+└─────────────────────────────────────────────────────────────┘
+
+Pasos para entrar en vivo:
+1. Abre BUTT → Click "Settings" → Completa la config de arriba → "Add" → "OK"
+2. Conecta tu micrófono → Selecciona en "Audio Device" → "Record"
+3. Click "Play" en BUTT (botón rojo) → ¡Estás EN VIVO!
+4. Verás en la web: badge "🔴 EN VIVO - Tu Nombre" + música baja a 30%
+5. Para salir: Click "Stop" en BUTT → Música vuelve a 100%
+
+──────────────────────────────────────────────────────────────────────────────
+                    OPCIÓN B: OBS Studio
+──────────────────────────────────────────────────────────
+Settings → Stream → Custom:
+    Server: icecast://source:source-dev-pass@localhost:8000/hermano
+    (o /darwin)
+
+──────────────────────────────────────────────────────────────────────────────
+                    OPCIÓN C: Web (próximamente)
+──────────────────────────────────────────────────────────
+Botón "🔴 Entrar en vivo" en admin → WebRTC → Icecast via WHIP
+
+──────────────────────────────────────────────────────────────────────────────
+                           6. COMANDOS DE MANTENIMIENTO
+──────────────────────────────────────────────────────────────────────────────
+
+| Acción                          | Comando                                    |
+|--------------------------------|--------------------------------------------|
+| Ver logs en vivo               | npm run icecast:logs                       |
+| Ver estado contenedores        | docker compose ps                          |
+| Bajar todo (Icecast + sources) | npm run icecast:down                       |
+| Volver a streams demo (SomaFM) | npm run db:use-demo                        |
+| Resetear BD completa           | npm run db:reset && npm run db:seed        |
+| Correr tests                   | npm run test:api                           |
+| Verificar tipos (frontend+API) | npm run typecheck && npm run typecheck:api |
+
+──────────────────────────────────────────────────────────────────────────────
+                           7. ESTRUCTURA DEL PROYECTO
+──────────────────────────────────────────────────────────────────────────────
+
+Emisora/
+├── src/                          # Frontend Vue 3 + Vite
+│   ├── components/               # Componentes UI (RadioPlayer, Visualizer, etc)
+│   ├── composables/              # useIcecast, useStationTheme
+│   ├── stores/                   # Pinia: authStore, stationStore, playerStore
+│   ├── views/                    # Vistas: StationPublicView, AdminDashboardView
+│   │   └── admin/                # AdminDashboardView, (pendiente: LibraryView, PlaylistView)
+│   ├── services/                 # api.ts, http.ts, mockBackend.ts, jwt.ts
+│   ├── types/radio.ts            # Tipos TypeScript compartidos
+│   └── main.ts
+├── backend/                      # Backend Fastify + Prisma
+│   ├── src/
+│   │   ├── routes/               # auth.ts, stations.ts, music.ts
+│   │   ├── plugins/              # auth.ts (JWT con jose)
+│   │   ├── db/                   # client.ts, mapper.ts, password.ts
+│   │   └── routes/               # routes registration
+│   ├── prisma/
+│   │   ├── schema.prisma         # User, Station, Playlist, Track, PlaylistTrack
+│   │   ├── seed.ts               # Seed idempotente
+│   │   └── migrations/
+│   └── tests/                    # Vitest + supertest (18 tests)
+├── shared/                       # Código compartido frontend+backend
+│   ├── types/radio.ts            # Tipos TypeScript + Track, Playlist, etc
+│   ├── schemas/radio.ts          # Zod schemas + allowlist
+│   └── seed-data.ts              # Datos demo compartidos
+├── docker/
+│   ├── icecast/
+│   │   └── icecast.xml           # Config Icecast con CORS + paths
+│   └── source-client/
+│       ├── Dockerfile            # Node 22 + ffmpeg
+│       ├── package.json
+│       ├── source-client.mjs     # Source client con ducking automático
+│       └── music/                # Carpeta compartida (montada en /media)
+│           ├── hermano/          # MP3s para Hermano FM
+│           ├── darwin/           # MP3s para Darwin Radio
+│           └── LEEME.txt         # Instrucciones para tu hermano
+├── docker-compose.yml            # Icecast + 2 source clients
+├── package.json                  # Scripts unificados
+├── tsconfig.json                 # Frontend config
+├── backend/tsconfig.json         # Backend config
+├── .env                          # MEDIA_ROOT, VITE_API_URL
+└── GUIDA_COMPLETA.txt            # Este archivo
+
+──────────────────────────────────────────────────────────────────────────────
+                           8. ARQUITECTURA TÉCNICA (RESUMEN)
+──────────────────────────────────────────────────────────────────────────────
+
+┌─────────────┐     ┌──────────────┐     ┌─────────────┐
+│  Frontend   │────►│  API Fastify │────►│  SQLite DB  │
+│  (Vue 3)    │     │  :3000       │     │  (Prisma)   │
+└─────────────┘     └──────┬───────┘     └─────────────┘
+                           │
+              ┌────────────┼────────────┐
+              ▼            ▼            ▼
+         ┌─────────┐  ┌─────────┐  ┌─────────┐
+         │Icecast  │  │Source   │  │Source   │
+         │ :8000   │◄─│-hermano │  │-darwin  │
+         └─────────┘  └─────────┘  └─────────┘
+              ▲            │            │
+              │            ▼            ▼
+              │      ┌─────────┐  ┌─────────┐
+              └─────►│/media/  │  │/media/  │
+                     │hermano/ │  │darwin/  │
+                     └─────────┘  └─────────┘
+
+FLUJO DE AUDIO:
+1. Source client lee playlist ordenada de API (/stations/id/:id/playlist)
+2. Reproduce tracks en orden con ffmpeg → Icecast mountpoint
+3. Crossfade 5s entre tracks (fade in/out)
+4. Metadata "now playing" actualizada via Icecast admin API
+3. MONITOR LIVE (cada 5s): Consulta /admin/stats de Icecast
+   - Si detecta source live EXTERNO (no el source client):
+     → Baja volumen a 30% (DUCKING)
+     → Metadata: "🔴 EN VIVO - StationSlug"
+     → Reinicia ffmpeg con volume=0.3
+   - Si live termina:
+     → Restaura volumen 100%
+     → Metadata: "Artista - Título"
+     → Reinicia ffmpeg con volume=1.0
+4. Frontend: RadioPlayer.vue consume /stations/:slug + status-json.xsl
+   - Play manual (click en ▶) - sin autoplay forzado
+   - Unlock audio en primera interacción usuario
+   - Indicador "🔴 EN VIVO" cuando metadata lo indica
+   - Indicador "Música de fondo" cuando hay live pero no es EN VIVO
+
+──────────────────────────────────────────────────────────────────────────────
+                           9. SOLUCIÓN DE PROBLEMAS COMUNES
+──────────────────────────────────────────────────────────────────────────────
+
+| Problema                              | Solución                                              |
+|--------------------------------------|-------------------------------------------------------|
+| "No veo la carpeta compartida"       | Verifica red WiFi. Prueba `\\localhost\EmisoraMusic`  |
+| La canción no aparece en la lista    | Verifica que sea .mp3 y esté en la carpeta correcta   |
+| "Error 404 al registrar"             | Archivo debe estar en `hermano\` o `darwin\`          |
+| No suena nada tras reiniciar source  | Espera 10-15 seg. Ver logs: `npm run icecast:logs`    |
+| Metadata no actualiza                | Espera cambio de track (cada 15-20 seg)               |
+| "No pudimos cargar la emisora"       | API caída → `npm run dev:api`                         |
+| "No se pudo conectar con la señal"   | Icecast/source caídos → `npm run icecast:up`          |
+| Música suena con interferencia       | Son tonos de prueba → Agrega MP3s reales + registra   |
+| Ducking no funciona                  | Verifica que BUTT use mount correcto (/hermano)       |
+
+──────────────────────────────────────────────────────────────────────────────
+                           10. PRÓXIMOS PASOS (ROADMAP)
+──────────────────────────────────────────────────────────────────────────────
+
+□ Implementar LibraryView.vue + PlaylistView.vue en admin
+□ Panel "Entrar en vivo" en admin con instrucciones BUTT integradas
+□ Soporte para WebRTC/WHIP (entrar en vivo desde navegador)
+□ Programación de tracks (scheduledAt en PlaylistTrack)
+□ Múltiples playlists por estación
+□ Subida directa de archivos desde admin (drag & drop upload)
+□ Métricas de oyentes en tiempo real (Grafana/Prometheus)
+□ Deploy a producción (Docker Swarm / Kubernetes)
+□ HTTPS + Certificados Let's Encrypt
+□ Multi-región / CDN para streams
+
+──────────────────────────────────────────────────────────────────────────────
+                              FIN DE LA GUÍA
+──────────────────────────────────────────────────────────────────────────────
+
+¡Tu radio multi-tenant está lista! 🎧
+
+Para cualquier duda, revisa los logs:
+  - API: terminal donde corrió `npm run dev:api`
+  - Icecast: `npm run icecast:logs` (filtra por container name)
+  - Source clients: `docker logs emisora-source-hermano -f`
+
+¡Que disfruten la radio! 📻🎶

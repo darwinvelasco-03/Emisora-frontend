@@ -7,9 +7,15 @@
  *    en `playerStore.attachMetadata` y se comparte con TrackHistory.
  *  - `embedded` lo incrusta dentro de un contenedor (vista previa del editor).
  *  - `interactive=false` lo convierte en maqueta visual sin audio ni polling.
+ *
+ *  COMPORTAMIENTO AUDIO:
+ *  - Música NO suena al entrar (requiere click en Play)
+ *  - Primera interacción (click/tecla) desbloquea audio para futuros plays
+ *  - Live indicator: badge "🔴 EN VIVO" cuando source client detecta live
+ *  - Ducking: source client baja volumen a 30% cuando hay live, 100% cuando no
  */
-import { computed, onBeforeUnmount, watch } from 'vue'
-import { Headphones, LoaderCircle, Pause, Play, Radio, Volume2, VolumeX } from 'lucide-vue-next'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { Headphones, LoaderCircle, Pause, Play, Radio, Volume2, VolumeX, Mic } from 'lucide-vue-next'
 import Visualizer from '@/components/Visualizer.vue'
 import { useIcecast } from '@/composables/useIcecast'
 import { usePlayerStore } from '@/stores/playerStore'
@@ -47,8 +53,22 @@ watch(
 )
 
 onBeforeUnmount(() => {
-  // Al salir de la vista se deja de monitorear este mountpoint.
   if (props.interactive) player.detachMetadata(props.station.mountpoint)
+})
+
+// Unlock audio en primera interacción del usuario (click/tecla)
+const audioUnlocked = ref(false)
+onMounted(() => {
+  if (!props.interactive) return
+  const unlock = () => {
+    audioUnlocked.value = true
+    document.removeEventListener('click', unlock)
+    document.removeEventListener('keydown', unlock)
+    document.removeEventListener('touchstart', unlock)
+  }
+  document.addEventListener('click', unlock, { once: true, passive: true })
+  document.addEventListener('keydown', unlock, { once: true, passive: true })
+  document.addEventListener('touchstart', unlock, { once: true, passive: true })
 })
 
 const isCurrentStation = computed(() => player.stationSlug === props.station.slug)
@@ -56,7 +76,13 @@ const isPlaying = computed(() => isCurrentStation.value && player.isPlaying)
 const isConnecting = computed(() => isCurrentStation.value && player.isLoading && !player.isPlaying)
 const isMuted = computed(() => player.muted || player.volume === 0)
 
-const live = computed(() => (props.interactive ? icecast.isLive.value : true))
+// Live indicator: viene de Icecast metadata (source client lo actualiza cuando hay live)
+const live = computed(() => {
+  if (!props.interactive) return false
+  const track = icecast.metadata.value
+  return track?.isLive === true && track?.title?.startsWith('🔴 EN VIVO') === true
+})
+
 const listeners = computed(() => (props.interactive ? icecast.listeners.value : null))
 const errorMessage = computed(() => (isCurrentStation.value ? player.error : null))
 
@@ -136,23 +162,35 @@ function onVolumeInput(event: Event): void {
       <div class="min-w-0 flex-1 sm:max-w-[230px] lg:max-w-[270px]">
         <div class="flex items-center gap-2">
           <span class="truncate font-heading text-sm font-semibold text-ink">{{ station.name }}</span>
+          
+          <!-- Live indicator -->
           <span
             v-if="live"
-            class="inline-flex shrink-0 items-center gap-1 rounded-full bg-danger/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-danger"
+            class="inline-flex shrink-0 items-center gap-1 rounded-full bg-danger/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-danger animate-pulse"
           >
+            <Mic class="h-3 w-3" />
             <span class="relative flex h-1.5 w-1.5">
               <span class="absolute inline-flex h-full w-full animate-live-ping rounded-full bg-danger opacity-75"></span>
               <span class="relative inline-flex h-1.5 w-1.5 rounded-full bg-danger"></span>
             </span>
-            En vivo
+            EN VIVO
           </span>
+          
+          <!-- Ducking indicator: música suave de fondo -->
+          <span
+            v-else-if="currentTrack && currentTrack.isLive && !live"
+            class="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber/15 px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wider text-amber"
+          >
+            <Headphones class="h-3 w-3" />
+            Música de fondo
+          </span>
+          <!-- v-else para cerrar la cadena v-if/v-else-if -->
+          <p v-else class="mt-0.5 flex items-center gap-1 truncate text-xs text-muted">
+            <span class="truncate">
+              {{ listenersLabel ? `${listenersLabel} oyentes ahora` : 'Streaming 24/7' }}
+            </span>
+          </p>
         </div>
-        <p class="mt-0.5 flex items-center gap-1 truncate text-xs text-muted">
-          <Headphones class="h-3 w-3 shrink-0" />
-          <span class="truncate">
-            {{ listenersLabel ? `${listenersLabel} oyentes ahora` : 'Streaming 24/7' }}
-          </span>
-        </p>
       </div>
 
       <div class="hidden h-8 w-px shrink-0 bg-line md:block"></div>

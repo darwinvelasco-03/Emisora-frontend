@@ -2,16 +2,47 @@
  * Endpoints tipados de la plataforma. El cliente decide en tiempo de ejecución
  * entre la API real (VITE_API_URL) y el backend mock local; el resto de la app
  * solo consume estas funciones.
+ *
+ * La decisión de mock vs real se evalúa EN CADA REQUEST mediante un resolver,
+ * para que cambios en VITE_API_URL (o recargas de Vite) se respeten sin reiniciar.
  */
 import type { AuthSession, LoginCredentials, Station, StationUpdatePayload, User } from '@/types/radio'
-import { configureHttp, fetchTransport, http } from './http'
-import { mockTransport } from './mockBackend'
+import { configureHttp, http, setUseMockResolver } from './http'
 
-const remoteBaseUrl = (import.meta.env.VITE_API_URL ?? '').trim()
+// Lazy getters para evitar ciclos de importación
+let authStoreGetter: (() => Promise<any>) | null = null
+
+function getAuthStore() {
+  if (!authStoreGetter) {
+    authStoreGetter = () => import('@/stores/authStore').then(m => m.useAuthStore())
+  }
+  return authStoreGetter()
+}
 
 configureHttp({
-  baseUrl: remoteBaseUrl,
-  transport: remoteBaseUrl ? fetchTransport : mockTransport,
+  baseUrl: import.meta.env.VITE_API_URL ?? '',
+  getToken: async () => {
+    try {
+      const store = await getAuthStore()
+      return store.token
+    } catch {
+      return null
+    }
+  },
+  onUnauthorized: async () => {
+    try {
+      const store = await getAuthStore()
+      store.forceLogout()
+    } catch {
+      // ignore
+    }
+  },
+})
+
+// Resolver dinámico: usa mock si NO hay VITE_API_URL (vacío o solo espacios)
+setUseMockResolver(() => {
+  const url = (import.meta.env.VITE_API_URL ?? '').trim()
+  return url === ''
 })
 
 export const authApi = {

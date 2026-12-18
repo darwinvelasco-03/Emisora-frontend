@@ -1,0 +1,74 @@
+# Icecast local + clientes fuente Node.js + ffmpeg multi-tenant.
+#
+#   docker compose up -d --build     # arranca todo
+#   docker compose logs -f           # ver logs
+#   docker compose down              # baja todo
+#
+# Para cada estación nueva, añade un servicio source-client-<slug>
+# y ejecuta: docker compose up -d --build source-client-<slug>
+
+services:
+  icecast:
+    image: libretime/icecast:2.5.0
+    container_name: emisora-icecast
+    restart: unless-stopped
+    ports:
+      - '8000:8000'
+    volumes:
+      - ./docker/icecast/icecast.xml:/etc/icecast.xml:ro
+    networks:
+      - emisora-network
+
+  # ── Source client para Hermano FM ──
+  source-client-hermano:
+    build: ./docker/source-client
+    container_name: emisora-source-hermano
+    restart: unless-stopped
+    depends_on:
+      - icecast
+    environment:
+      ICECAST_HOST: icecast
+      ICECAST_PORT: '8000'
+      SOURCE_PASSWORD: source-dev-pass
+      STATION_ID: stn_hermano
+      STATION_SLUG: hermano
+      MOUNTPOINT: /hermano
+      MEDIA_ROOT: /media
+      API_URL: http://host.docker.internal:3000
+      FETCH_INTERVAL_MS: '60000'
+      CROSSFADE_MS: '5000'
+      DUCKING_VOLUME: '0.3'
+      CHECK_LIVE_INTERVAL_MS: '5000'
+    volumes:
+      - ./docker/source-client/music:/media:rw
+    networks:
+      - emisora-network
+
+  # ── Source client para Darwin Radio ──
+  source-client-darwin:
+    build: ./docker/source-client
+    container_name: emisora-source-darwin
+    restart: unless-stopped
+    depends_on:
+      - icecast
+    environment:
+      ICECAST_HOST: icecast
+      ICECAST_PORT: '8000'
+      SOURCE_PASSWORD: source-dev-pass
+      STATION_ID: stn_darwin
+      STATION_SLUG: darwin
+      MOUNTPOINT: /darwin
+      MEDIA_ROOT: /media
+      API_URL: http://host.docker.internal:3000
+      FETCH_INTERVAL_MS: '60000'
+      CROSSFADE_MS: '5000'
+      DUCKING_VOLUME: '0.3'
+      CHECK_LIVE_INTERVAL_MS: '5000'
+    volumes:
+      - ./docker/source-client/music:/media:rw
+    networks:
+      - emisora-network
+
+networks:
+  emisora-network:
+    name: emisora-network

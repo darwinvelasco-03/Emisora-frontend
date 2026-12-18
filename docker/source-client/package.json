@@ -1,0 +1,14 @@
+{
+  "name": "emisora-source-client",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Source client for Icecast - reads playlist from API and streams with ffmpeg",
+  "main": "source-client.mjs",
+  "scripts": {
+    "start": "node source-client.mjs"
+  },
+  "dependencies": {},
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -57,6 +57,20 @@ const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true, requiresStationOwnership: true },
   },
   {
+    path: '/admin/:stationSlug/library',
+    name: 'station-admin-library',
+    component: () => import('@/views/admin/LibraryView.vue'),
+    props: true,
+    meta: { requiresAuth: true, requiresStationOwnership: true },
+  },
+  {
+    path: '/admin/:stationSlug/playlist',
+    name: 'station-admin-playlist',
+    component: () => import('@/views/admin/PlaylistView.vue'),
+    props: true,
+    meta: { requiresAuth: true, requiresStationOwnership: true },
+  },
+  {
     path: '/:stationSlug',
     name: 'station-public',
     component: () => import('@/views/StationPublicView.vue'),
